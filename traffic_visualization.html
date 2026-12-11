@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Traffic Visualization - Bucharest Routes</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: #f5f5f5; height: 100vh; display: flex; flex-direction: column; }
+        .header { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; padding: 20px; box-shadow: 0 2px 8px rgba(0,0,0,0.1); }
+        .header h1 { font-size: 24px; margin-bottom: 10px; }
+        .controls { display: flex; gap: 20px; align-items: center; flex-wrap: wrap; }
+        .control-group { display: flex; gap: 10px; align-items: center; }
+        .control-group label { font-weight: 600; }
+        select { padding: 8px 12px; border: none; border-radius: 4px; background: white; color: #333; font-size: 14px; cursor: pointer; }
+        .route-buttons { display: flex; gap: 8px; }
+        .route-btn { padding: 8px 16px; border: 2px solid white; border-radius: 20px; background: rgba(255,255,255,0.2); color: white; cursor: pointer; font-weight: 600; transition: all 0.3s ease; }
+        .route-btn:hover { background: rgba(255,255,255,0.3); }
+        .route-btn.active { background: white; color: #667eea; }
+        .container { display: flex; flex: 1; overflow: hidden; }
+        #map { flex: 1; background: #e0e0e0; z-index: 1; }
+        .sidebar { width: 350px; background: white; border-left: 1px solid #ddd; overflow-y: auto; padding: 20px; box-shadow: -2px 0 8px rgba(0,0,0,0.1); z-index: 2; }
+        .info-panel { display: none; }
+        .info-panel.active { display: block; }
+        .info-panel h2 { color: #333; margin-bottom: 15px; font-size: 18px; border-bottom: 2px solid #667eea; padding-bottom: 10px; }
+        .info-field { margin-bottom: 12px; padding: 8px; background: #f9f9f9; border-radius: 4px; }
+        .info-field label { font-weight: 600; color: #667eea; display: block; font-size: 12px; margin-bottom: 4px; }
+        .info-field value { color: #333; font-size: 14px; }
+        .speed-indicator { display: inline-block; padding: 4px 8px; border-radius: 3px; color: white; font-weight: 600; margin-top: 5px; }
+        .speed-fast { background: #4CAF50; }
+        .speed-moderate { background: #FFC107; color: #333; }
+        .speed-slow { background: #F44336; }
+        .timestamp-info { background: #e3f2fd; padding: 10px; border-radius: 4px; margin-bottom: 15px; color: #1976d2; font-size: 13px; }
+        .error { background: #ffebee; color: #c62828; padding: 15px; border-radius: 4px; margin: 10px; }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>Bucharest Traffic Visualization</h1>
+        <div class="controls">
+            <div class="control-group">
+                <label for="timestamp-select">Timestamp (Date/Hour):</label>
+                <select id="timestamp-select" disabled></select>
+            </div>
+            <div class="route-buttons">
+                <button class="route-btn active" data-route="all">All Routes</button>
+                <button class="route-btn" data-route="ruta_1">Ruta 1</button>
+                <button class="route-btn" data-route="ruta_2">Ruta 2</button>
+                <button class="route-btn" data-route="ruta_3">Ruta 3</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="container">
+        <div id="map"></div>
+        <div class="sidebar">
+            <div class="info-panel active" id="default-info">
+                <h2>Loading...</h2>
+                <p>Loading traffic data...</p>
+            </div>
+
+            <div class="info-panel" id="segment-info">
+                <h2 id="segment-name"></h2>
+                <div class="timestamp-info">
+                    <strong>Timestamp:</strong> <span id="segment-timestamp"></span>
+                </div>
+                <div class="info-field"><label>Route:</label><value id="segment-route"></value></div>
+                <div class="info-field"><label>Road Name:</label><value id="segment-description"></value></div>
+                <div class="info-field">
+                    <label>Current Speed:</label>
+                    <value id="segment-speed"></value>
+                    <div id="segment-speed-indicator" class="speed-indicator"></div>
+                </div>
+                <div class="info-field"><label>Free Flow Speed:</label><value id="segment-freeflow"></value></div>
+                <div class="info-field"><label>Jam Factor:</label><value id="segment-jamfactor"></value></div>
+                <div class="info-field"><label>Segment Length:</label><value id="segment-length"></value></div>
+                <div class="info-field"><label>Confidence:</label><value id="segment-confidence"></value></div>
+                <div class="info-field"><label>Start Coordinates:</label><value id="segment-start"></value></div>
+                <div class="info-field"><label>End Coordinates:</label><value id="segment-end"></value></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let trafficData = null;
+        let routesObj = null;
+        let timestampsList = [];
+        let map = null;
+        let currentTimestamp = null;
+        let selectedRoute = 'all';
+        let polylines = [];
+        let currentClickedSegment = null;
+
+        const routeColors = {
+            'ruta_1': { hue: 240, name: 'Ruta 1' },
+            'ruta_2': { hue: 120, name: 'Ruta 2' },
+            'ruta_3': { hue: 30, name: 'Ruta 3' }
+        };
+
+        async function loadTrafficData() {
+            try {
+                const response = await fetch('traffic_data.json');
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                trafficData = await response.json();
+
+                // Detectare automată a structurii JSON
+                routesObj = trafficData.routes ? trafficData.routes : trafficData;
+                if (Array.isArray(trafficData.timestamps) && trafficData.timestamps.length > 0) {
+                    timestampsList = trafficData.timestamps;
+                } else if (trafficData.metadata && Array.isArray(trafficData.metadata.timestamps)) {
+                    timestampsList = trafficData.metadata.timestamps;
+                } else {
+                    const firstRoute = Object.keys(routesObj).find(k => k.startsWith('ruta_'));
+                    if (firstRoute && routesObj[firstRoute]) {
+                        timestampsList = Object.keys(routesObj[firstRoute]).sort();
+                    }
+                }
+
+                if (!timestampsList.length) {
+                    throw new Error("Nu s-au găsit intervale de timp (timestamps) în JSON.");
+                }
+
+                currentTimestamp = timestampsList[0];
+                initMap();
+            } catch (error) {
+                console.error('Error loading traffic data:', error);
+                document.getElementById('default-info').innerHTML = `
+                    <h2>Error Loading Data</h2>
+                    <div class="error"><strong>Eroare:</strong> ${error.message}</div>
+                `;
+            }
+        }
+
+        function initMap() {
+            map = L.map('map').setView([44.4495, 26.0929], 13);
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                attribution: '&copy; OpenStreetMap contributors'
+            }).addTo(map);
+
+            initializeUI();
+            renderSegments();
+        }
+
+        function initializeUI() {
+            const timestampSelect = document.getElementById('timestamp-select');
+            timestampSelect.disabled = false;
+            timestampSelect.innerHTML = '';
+
+            timestampsList.forEach(ts => {
+                const option = document.createElement('option');
+                option.value = ts;
+                option.textContent = ts;
+                timestampSelect.appendChild(option);
+            });
+
+            const totalSegments = Object.keys(routesObj)
+                .filter(k => k.startsWith('ruta_'))
+                .reduce((sum, r) => sum + Object.values(routesObj[r]).reduce((s, segs) => s + (Array.isArray(segs) ? segs.length : 0), 0), 0);
+
+            document.getElementById('default-info').innerHTML = `
+                <h2>Welcome</h2>
+                <div class="timestamp-info">
+                    <strong>Data loaded successfully</strong><br>
+                    ${timestampsList.length} timestamps, ${totalSegments} segments
+                </div>
+                <p style="color: #666; line-height: 1.6; margin-bottom: 15px;">
+                    Click on any road segment on the map to view detailed traffic information.
+                </p>
+                <div style="padding: 15px; background: #fff3cd; border-radius: 4px;">
+                    <strong style="color: #856404;">Color Legend:</strong>
+                    <div style="margin-top: 10px; font-size: 13px;">
+                        <div>Ruta 1 (Blue)</div>
+                        <div>Ruta 2 (Green)</div>
+                        <div>Ruta 3 (Orange)</div>
+                    </div>
+                </div>
+            `;
+
+            timestampSelect.addEventListener('change', (e) => {
+                currentTimestamp = e.target.value;
+                renderSegments();
+            });
+
+            document.querySelectorAll('.route-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    document.querySelectorAll('.route-btn').forEach(b => b.classList.remove('active'));
+                    btn.classList.add('active');
+                    selectedRoute = btn.dataset.route;
+                    renderSegments();
+                });
+            });
+        }
+
+        function getSegmentColor(route, speed, freeFlow) {
+            const baseHue = routeColors[route] ? routeColors[route].hue : 200;
+            const speedRatio = freeFlow > 0 ? Math.min(speed / freeFlow, 1.2) : 0.5;
+            const saturation = 70 + (speedRatio * 30);
+            const lightness = 40 + (speedRatio * 30);
+            return `hsl(${baseHue}, ${saturation}%, ${lightness}%)`;
+        }
+
+        function renderSegments() {
+            polylines.forEach(line => map.removeLayer(line));
+            polylines = [];
+            currentClickedSegment = null;
+
+            document.getElementById('default-info').classList.add('active');
+            document.getElementById('segment-info').classList.remove('active');
+
+            const routesToRender = selectedRoute === 'all'
+                ? Object.keys(routesObj).filter(k => k.startsWith('ruta_'))
+                : [selectedRoute];
+
+            routesToRender.forEach(route => {
+                if (!routesObj[route]) return;
+                const routeSegments = routesObj[route][currentTimestamp];
+                if (!Array.isArray(routeSegments)) return;
+
+                routeSegments.forEach(segment => {
+                    const latlngs = [
+                        [segment.start_lat, segment.start_lng],
+                        [segment.end_lat, segment.end_lng]
+                    ];
+
+                    const polyline = L.polyline(latlngs, {
+                        color: getSegmentColor(route, segment.speed, segment.freeFlow),
+                        weight: 5,
+                        opacity: 0.9
+                    }).addTo(map);
+
+                    polyline.on('click', () => {
+                        if (currentClickedSegment && currentClickedSegment !== polyline) {
+                            currentClickedSegment.setStyle({
+                                weight: 5,
+                                opacity: 0.9,
+                                color: getSegmentColor(currentClickedSegment.route, currentClickedSegment.segment.speed, currentClickedSegment.segment.freeFlow)
+                            });
+                        }
+                        showSegmentInfo(segment, route);
+                        polyline.segment = segment;
+                        polyline.route = route;
+                        currentClickedSegment = polyline;
+                        polyline.setStyle({ weight: 8, opacity: 1, color: '#FF1744' });
+                    });
+
+                    polylines.push(polyline);
+                });
+            });
+        }
+
+        function showSegmentInfo(segment, route) {
+            document.getElementById('default-info').classList.remove('active');
+            document.getElementById('segment-info').classList.add('active');
+
+            document.getElementById('segment-name').textContent = segment.description || 'Segment rutier';
+            document.getElementById('segment-timestamp').textContent = segment.timestamp || currentTimestamp;
+            document.getElementById('segment-route').textContent = routeColors[route] ? routeColors[route].name : route;
+            document.getElementById('segment-description').textContent = segment.description || '-';
+
+            const speedKmh = ((segment.speed || 0) * 3.6).toFixed(1);
+            const freeFlowKmh = ((segment.freeFlow || 0) * 3.6).toFixed(1);
+            document.getElementById('segment-speed').textContent = `${speedKmh} km/h`;
+
+            const speedIndicator = document.getElementById('segment-speed-indicator');
+            const speedRatio = segment.freeFlow > 0 ? segment.speed / segment.freeFlow : 0;
+            if (speedRatio > 0.7) {
+                speedIndicator.className = 'speed-indicator speed-fast';
+                speedIndicator.textContent = 'Fast';
+            } else if (speedRatio > 0.4) {
+                speedIndicator.className = 'speed-indicator speed-moderate';
+                speedIndicator.textContent = 'Moderate';
+            } else {
+                speedIndicator.className = 'speed-indicator speed-slow';
+                speedIndicator.textContent = 'Slow';
+            }
+
+            document.getElementById('segment-freeflow').textContent = `${freeFlowKmh} km/h`;
+            document.getElementById('segment-jamfactor').textContent = (segment.jamFactor ?? 0).toFixed(2);
+            document.getElementById('segment-length').textContent = `${(segment.length_m ?? 0).toFixed(1)} m`;
+            document.getElementById('segment-confidence').textContent = ((segment.confidence ?? 0) * 100).toFixed(1) + '%';
+            document.getElementById('segment-start').textContent = `${segment.start_lat.toFixed(6)}, ${segment.start_lng.toFixed(6)}`;
+            document.getElementById('segment-end').textContent = `${segment.end_lat.toFixed(6)}, ${segment.end_lng.toFixed(6)}`;
+        }
+
+        window.addEventListener('load', loadTrafficData);
+    </script>
+</body>
+</html>
