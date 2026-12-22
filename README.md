@@ -1,25 +1,25 @@
-# Analiza Traficului Rutier în București (Grafuri și Vizualizare Web)
+# Bucharest Road Traffic Analysis (Graphs and Web Visualization)
 
-Sistem de extragere, procesare și analiză a datelor de trafic rutier din București în Python, utilizând SQLite, grafuri orientate NetworkX și vizualizare interactivă pe hartă.
+System for extracting, processing, and analyzing road traffic data in Bucharest in Python, using SQLite, NetworkX directed graphs, and interactive map visualization.
 
-## Structura proiectului
+## Project Structure
 
-- extract_traffic.py, generate_data.py, path_analysis.py, query.py, routes.py, utils.py, __init__.py — Module Python pentru extragerea datelor, construirea grafurilor rutiere (NetworkX), interogarea bazei de date și analiza vitezelor pe segmente.
-- traffic.db, route_graphs.pkl, traffic_extracted.csv, traffic_data.json — Datele procesate gata de utilizare pentru cele 3 artere principale (ruta_1, ruta_2, ruta_3).
-- traffic_visualization.html — Aplicație web interactivă bazată pe Leaflet / OpenStreetMap pentru vizualizarea pe hartă a vitezelor și gradului de congestie pe intervale orare.
+- extract_traffic.py, generate_data.py, path_analysis.py, query.py, routes.py, utils.py, __init__.py — Python modules for data extraction, building road graphs (NetworkX), querying the database, and analyzing segment speeds.
+- traffic.db, route_graphs.pkl, traffic_extracted.csv, traffic_data.json — Processed data ready for use for the 3 main arteries (ruta_1, ruta_2, ruta_3).
+- traffic_visualization.html — Interactive web application based on Leaflet / OpenStreetMap for visualizing speeds and congestion levels on the map by time intervals.
 
-## Tehnologii utilizate
+## Technologies Used
 
 - Python (NetworkX, Pandas, SQLite3)
 - HTML5 / CSS3 / JavaScript (Leaflet.js / OpenStreetMap)
 
-## Rulare rapidă
+## Quick Start
 
-1. Analiză backend (Python):
+1. Backend analysis (Python):
    ```bash
    python path_analysis.py
    ```
-2. Vizualizare hartă interactivă:
+2. Interactive map visualization:
    ```bash
    python -m http.server 8080
    ```
